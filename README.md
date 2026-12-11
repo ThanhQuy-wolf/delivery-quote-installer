@@ -128,7 +128,16 @@ async with httpx.AsyncClient(base_url=os.environ["QUOTE_SERVICE_URL"], timeout=1
         "destination": {"lat": 10.8700, "lng": 106.8030},
         "vehicle": "bike",        # bike | car | taxi | truck
     })
-r.json()  # {"distance_km": 18.1, "duration_min": 69, "fee_vnd": 69000, "vehicle": "bike"}
+r.json()  # {"distance_km": 18.1, "duration_min": 69, "fee_vnd": 96000, "vehicle": "bike"}
+
+# Một điểm lấy, tối đa 8 điểm giao: thứ tự giao ngắn nhất + giá mọi loại xe trong một lần gọi
+r = await client.post("/api/quote/multi", json={
+    "pickup": {"lat": 10.7770, "lng": 106.6953},
+    "drops": [{"lat": 10.8700, "lng": 106.8030}, {"lat": 10.7626, "lng": 106.6602}],
+    "optimize": True,             # False: giao đúng thứ tự trong drops
+})
+r.json()["order"]     # thứ tự giao, chỉ số trong drops, vd [1, 0]
+r.json()["vehicles"]  # [{"vehicle": "bike", "available": true, "fee_vnd": ..., ...}, ...]
 ```
 
 Tài liệu tương tác: `http://<host>:<cổng>/docs` · đặc tả OpenAPI: `/openapi.json`.
@@ -142,7 +151,8 @@ Tài liệu tương tác: `http://<host>:<cổng>/docs` · đặc tả OpenAPI: 
 | `GET` | `/api/places/detail?place_id=&session=` | `{lat, lng, formatted_address, place_id}` |
 | `GET` | `/api/geocode?address=` hoặc `?latlng=` | `{lat, lng, formatted_address, place_id}` |
 | `POST` | `/api/quote` | `{distance_km, duration_min, fee_vnd, vehicle}` |
-| `POST` | `/api/route` | `{distance_km, duration_min, vehicle, path: [[lat, lng], …]}` |
+| `POST` | `/api/quote/multi` | `{order, saved_km, vehicles: [{vehicle, available, reason, distance_km, duration_min, base_fee_vnd, distance_fee_vnd, stop_fee_vnd, fee_vnd}], matrix}` |
+| `POST` | `/api/route` | `{distance_km, duration_min, vehicle, path: [[lat, lng], …]}`. Body `origin` + `destination`, hoặc `stops` (theo `order` của `/api/quote/multi`) để vẽ cả tuyến |
 | `GET` | `/api/map/config` | style bản đồ nền cho MapLibre (cần Maptiles key) |
 
 Mọi lỗi đều theo **RFC 9457** (`application/problem+json`):
@@ -165,7 +175,8 @@ Riêng lỗi validate tham số là `422` của FastAPI, `detail` là một mả
 | `GOOGLE_MAPTILES_KEY` | *(trống)* | Key Map Tiles API, chỉ cần cho trang demo |
 | `PORT` | `8000` | Cổng khi chạy bằng `docker compose` / `start.bat` / `start.sh` |
 | `CORS_ORIGINS` | *(trống)* | Frontend nào được gọi thẳng từ trình duyệt, cách nhau bằng dấu phẩy |
-| `BASE_FEE_VND` / `FEE_PER_KM_VND` | `15000` / `3000` | Công thức phí: `cố định + theo km`, làm tròn đến nghìn |
+| `BIKE_BASE_FEE_VND` / `BIKE_INCLUDED_KM` / `BIKE_FEE_PER_KM_VND` / `BIKE_EXTRA_STOP_FEE_VND` | `15000` / `2` / `5000` / `5000` | Giá xe máy: phí mở cửa đã gồm vài km đầu, mỗi km vượt, mỗi điểm giao thêm. Tương tự `CAR_` (35000/2/12000/10000), `TAXI_` (như ô tô), `TRUCK_` (120000/4/17000/20000) |
+| `MATRIX_CONCURRENCY` | `8` | Số request Distance Matrix chạy đồng thời tối đa (1–32) |
 | `SUGGESTION_LIMIT` | `6` | Số gợi ý mỗi lần gõ |
 | `BIAS_LAT` / `BIAS_LNG` | `10.7769` / `106.7009` | Điểm ưu tiên gợi ý khi client không gửi vị trí |
 
